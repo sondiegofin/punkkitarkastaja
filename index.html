@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0a1a0f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Punkkitarkastaja" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>Punkkitarkastaja</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box}
+    :root{
+      --bg:#0a1a0f;--surface:#0f2a16;--accent:#22c55e;
+      --accent-dim:#15803d;--accent-glow:rgba(34,197,94,.25);
+      --text:#e2f5e9;--text-muted:#6b9e79;--danger:#ef4444;
+      --warn:#f59e0b;--border:rgba(34,197,94,.2)
+    }
+    body{background:var(--bg);color:var(--text);
+      font-family:'SF Pro Text',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+      height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+
+    /* HEADER */
+    header{display:flex;align-items:center;justify-content:space-between;
+      padding:14px 20px 10px;background:var(--surface);
+      border-bottom:1px solid var(--border);flex-shrink:0}
+    .logo{display:flex;align-items:center;gap:10px}
+    .logo-icon{width:32px;height:32px;background:var(--accent);border-radius:8px;
+      display:flex;align-items:center;justify-content:center;font-size:18px}
+    .logo-text{font-size:17px;font-weight:700;letter-spacing:-.3px}
+    .logo-sub{font-size:10px;color:var(--text-muted);letter-spacing:.8px;
+      text-transform:uppercase;margin-top:1px}
+    .status-dot{width:8px;height:8px;border-radius:50%;background:var(--text-muted);
+      transition:background .3s,box-shadow .3s}
+    .status-dot.active{background:var(--accent);box-shadow:0 0 8px var(--accent)}
+
+    /* VIEWFINDER */
+    .viewfinder-wrap{flex:1;position:relative;overflow:hidden;background:#000}
+    video{width:100%;height:100%;object-fit:cover;display:block;
+      transition:filter .2s}
+    video.inverted{filter:invert(1)}
+
+    /* Corner markers */
+    .corners{position:absolute;inset:0;pointer-events:none;z-index:2}
+    .corner{position:absolute;width:24px;height:24px;
+      border-color:var(--accent);border-style:solid;opacity:.7}
+    .corner.tl{top:16px;left:16px;border-width:2px 0 0 2px;border-radius:3px 0 0 0}
+    .corner.tr{top:16px;right:16px;border-width:2px 2px 0 0;border-radius:0 3px 0 0}
+    .corner.bl{bottom:16px;left:16px;border-width:0 0 2px 2px;border-radius:0 0 0 3px}
+    .corner.br{bottom:16px;right:16px;border-width:0 2px 2px 0;border-radius:0 0 3px 0}
+
+    /* Crosshair */
+    .crosshair{position:absolute;inset:0;display:flex;align-items:center;
+      justify-content:center;pointer-events:none;z-index:2}
+    .crosshair::before,.crosshair::after{content:'';position:absolute;
+      background:rgba(34,197,94,.4)}
+    .crosshair::before{width:1px;height:20px}
+    .crosshair::after{width:20px;height:1px}
+
+    /* Filter badge */
+    .filter-badge{position:absolute;top:14px;left:50%;transform:translateX(-50%);
+      background:rgba(10,26,15,.85);border:1px solid var(--border);color:var(--accent);
+      font-size:11px;font-weight:600;letter-spacing:1px;text-transform:uppercase;
+      padding:4px 10px;border-radius:20px;z-index:3;backdrop-filter:blur(4px);
+      pointer-events:none;opacity:0;transition:opacity .3s}
+    .filter-badge.show{opacity:1}
+
+    /* Overlay screens */
+    .overlay-screen{position:absolute;inset:0;display:flex;flex-direction:column;
+      align-items:center;justify-content:center;gap:16px;
+      background:rgba(10,26,15,.97);z-index:10;padding:32px;text-align:center}
+    .overlay-screen .icon{font-size:52px;margin-bottom:4px}
+    .overlay-screen h2{font-size:20px;font-weight:700}
+    .overlay-screen p{font-size:14px;color:var(--text-muted);line-height:1.6;max-width:290px}
+    .overlay-screen .error-detail{font-size:12px;color:var(--danger);
+      background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.3);
+      padding:10px 14px;border-radius:8px;max-width:290px;line-height:1.5}
+    .overlay-screen .hint{font-size:12px;color:var(--text-muted);
+      background:rgba(34,197,94,.08);border:1px solid var(--border);
+      padding:10px 14px;border-radius:8px;max-width:290px;line-height:1.5}
+
+    /* Permission request button inside overlay */
+    .btn-permission{padding:14px 28px;background:var(--accent);color:#0a1a0f;
+      border:none;border-radius:12px;font-size:15px;font-weight:700;cursor:pointer;
+      margin-top:4px;transition:opacity .2s,transform .1s}
+    .btn-permission:active{opacity:.85;transform:scale(.97)}
+
+    /* CONTROLS */
+    .controls{flex-shrink:0;background:var(--surface);border-top:1px solid var(--border);
+      padding:16px 24px 28px;display:flex;flex-direction:column;gap:14px}
+    .toggle-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+    .toggle-label span:first-child{font-size:15px;font-weight:600;display:block}
+    .toggle-label span:last-child{font-size:12px;color:var(--text-muted)}
+    .toggle{position:relative;width:56px;height:30px;flex-shrink:0}
+    .toggle input{opacity:0;width:0;height:0}
+    .toggle-slider{position:absolute;inset:0;background:#1e3a26;
+      border:1.5px solid var(--border);border-radius:30px;cursor:pointer;
+      transition:background .25s,border-color .25s}
+    .toggle-slider::before{content:'';position:absolute;width:22px;height:22px;
+      left:3px;top:2px;background:var(--text-muted);border-radius:50%;
+      transition:transform .25s,background .25s}
+    .toggle input:checked+.toggle-slider{background:var(--accent-dim);border-color:var(--accent)}
+    .toggle input:checked+.toggle-slider::before{transform:translateX(26px);
+      background:var(--accent);box-shadow:0 0 8px var(--accent-glow)}
+    .zoom-row{display:flex;align-items:center;gap:10px}
+    .zoom-label{font-size:12px;color:var(--text-muted);width:24px;text-align:center;flex-shrink:0}
+    input[type=range]{flex:1;-webkit-appearance:none;height:4px;
+      background:var(--border);border-radius:4px;outline:none}
+    input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;
+      border-radius:50%;background:var(--accent);cursor:pointer;
+      box-shadow:0 0 6px var(--accent-glow)}
+    .zoom-val{font-size:12px;color:var(--accent);font-weight:600;
+      width:30px;text-align:right;flex-shrink:0}
+    .btn-start{width:100%;padding:16px;background:var(--accent);color:#0a1a0f;
+      border:none;border-radius:14px;font-size:16px;font-weight:700;
+      letter-spacing:-.2px;cursor:pointer;transition:opacity .2s,transform .1s}
+    .btn-start:active{opacity:.85;transform:scale(.98)}
+    .btn-start.stop{background:transparent;border:1.5px solid var(--danger);color:var(--danger)}
+    .btn-start:disabled{opacity:.4;cursor:not-allowed}
+    .tip{font-size:11px;color:var(--text-muted);text-align:center;line-height:1.5}
+    .tip strong{color:var(--warn)}
+
+    /* Install banner */
+    #installBanner{display:none;align-items:center;justify-content:space-between;
+      gap:10px;padding:10px 16px;background:#1e3a26;border-bottom:1px solid var(--border)}
+    #installBanner.show{display:flex}
+    #installBanner span{font-size:13px;color:var(--text);flex:1}
+    #installBtn{background:var(--accent);color:#0a1a0f;border:none;padding:6px 14px;
+      border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}
+    #dismissBtn{background:transparent;border:none;color:var(--text-muted);
+      font-size:22px;cursor:pointer;padding:0 4px;line-height:1}
+  </style>
+</head>
+<body>
+
+<div id="installBanner">
+  <span id="installMsg">📲 Asenna kotinäytölle</span>
+  <button id="installBtn">Asenna</button>
+  <button id="dismissBtn">×</button>
+</div>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">🔍</div>
+    <div>
+      <div class="logo-text">Punkkitarkastaja</div>
+      <div class="logo-sub">Punkkien havaitseminen</div>
+    </div>
+  </div>
+  <div class="status-dot" id="statusDot"></div>
+</header>
+
+<div class="viewfinder-wrap">
+  <video id="video" autoplay playsinline muted></video>
+
+  <div class="corners">
+    <div class="corner tl"></div><div class="corner tr"></div>
+    <div class="corner bl"></div><div class="corner br"></div>
+  </div>
+  <div class="crosshair"></div>
+  <div class="filter-badge" id="filterBadge">🔄 Käänteinen väri</div>
+
+  <!-- Idle / welcome screen -->
+  <div class="overlay-screen" id="idleScreen">
+    <div class="icon">🕷️</div>
+    <h2>Punkkitarkastaja</h2>
+    <p>Kamera käyttää käänteisiä värejä, jolloin punkit erottuvat vaaleina tummaa taustaa vasten.</p>
+    <button class="btn-permission" id="startFromOverlay">📷 Käynnistä kamera</button>
+    <div class="hint">Selain pyytää kameraluvan — paina <strong>Salli</strong> tai <strong>Allow</strong>.</div>
+  </div>
+
+  <!-- Error screen -->
+  <div class="overlay-screen" id="errorScreen" style="display:none">
+    <div class="icon" id="errIcon">🚫</div>
+    <h2 id="errTitle">Virhe</h2>
+    <p id="errMsg"></p>
+    <div class="error-detail" id="errDetail" style="display:none"></div>
+    <button class="btn-permission" id="retryBtn">Yritä uudelleen</button>
+  </div>
+</div>
+
+<div class="controls">
+  <div class="toggle-row">
+    <div class="toggle-label">
+      <span>Käänteinen väri</span>
+      <span>Punkit erottuvat vaaleina</span>
+    </div>
+    <label class="toggle">
+      <input type="checkbox" id="invertToggle" checked />
+      <span class="toggle-slider"></span>
+    </label>
+  </div>
+  <div class="zoom-row">
+    <span class="zoom-label">🔍</span>
+    <input type="range" id="zoomSlider" min="1" max="5" step="0.1" value="1" />
+    <span class="zoom-val" id="zoomVal">1×</span>
+  </div>
+  <button class="btn-start" id="mainBtn">Käynnistä kamera</button>
+  <div class="tip">💡 Pidä kamera <strong>5–10 cm</strong> ihosta tai hiuksista. Kuvaa kirkkaassa valossa.</div>
+</div>
+
+<script>
+'use strict';
+
+const video        = document.getElementById('video');
+const mainBtn      = document.getElementById('mainBtn');
+const invertToggle = document.getElementById('invertToggle');
+const zoomSlider   = document.getElementById('zoomSlider');
+const zoomVal      = document.getElementById('zoomVal');
+const idleScreen   = document.getElementById('idleScreen');
+const errorScreen  = document.getElementById('errorScreen');
+const statusDot    = document.getElementById('statusDot');
+const filterBadge  = document.getElementById('filterBadge');
+
+let stream = null, animFrame = null, isRunning = false, currentZoom = 1;
+
+// ── PWA Install Banner ──
+let deferredPrompt = null;
+const banner     = document.getElementById('installBanner');
+const installMsg = document.getElementById('installMsg');
+const installBtn = document.getElementById('installBtn');
+const dismissBtn = document.getElementById('dismissBtn');
+
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredPrompt = e;
+  banner.classList.add('show');
+});
+installBtn.addEventListener('click', async () => {
+  if (!deferredPrompt) return;
+  deferredPrompt.prompt();
+  await deferredPrompt.userChoice;
+  deferredPrompt = null;
+  banner.classList.remove('show');
+});
+dismissBtn.addEventListener('click', () => banner.classList.remove('show'));
+
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+const isStandalone = window.matchMedia('(display-mode:standalone)').matches || navigator.standalone;
+if (isIOS && !isStandalone) {
+  installMsg.textContent = '📲 Safari: Jaa → Lisää Koti-valikkoon';
+  installBtn.style.display = 'none';
+  banner.classList.add('show');
+}
+
+// ── Check HTTPS ──
+function isSecureContext() {
+  return window.isSecureContext ||
+    location.protocol === 'https:' ||
+    location.hostname === 'localhost' ||
+    location.hostname === '127.0.0.1';
+}
+
+// ── Show error screen ──
+function showError(icon, title, msg, detail) {
+  document.getElementById('errIcon').textContent = icon;
+  document.getElementById('errTitle').textContent = title;
+  document.getElementById('errMsg').textContent = msg;
+  const det = document.getElementById('errDetail');
+  if (detail) { det.textContent = detail; det.style.display = 'block'; }
+  else { det.style.display = 'none'; }
+  idleScreen.style.display = 'none';
+  errorScreen.style.display = 'flex';
+  mainBtn.textContent = 'Käynnistä kamera';
+  mainBtn.classList.remove('stop');
+  mainBtn.disabled = false;
+  statusDot.classList.remove('active');
+}
+
+// ── Camera start ──
+async function startCamera() {
+  // HTTPS check
+  if (!isSecureContext()) {
+    showError('🔒', 'HTTPS vaaditaan',
+      'Kameran käyttö vaatii suojatun yhteyden (HTTPS). Avaa sovellus selaimessa oikealta palvelimelta tai localhost-osoitteesta.',
+      'Syy: ' + location.protocol + '//' + location.host + ' ei ole suojattu.');
+    return;
+  }
+
+  // getUserMedia check
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showError('📵', 'Selain ei tue kameraa',
+      'Kokeile Chromea tai Safaria mobiilissa.');
+    return;
+  }
+
+  mainBtn.disabled = true;
+  mainBtn.textContent = 'Yhdistetään kameraan…';
+
+  try {
+    // Request camera — this triggers the browser permission dialog
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: 'environment' },
+        width:  { ideal: 1920 },
+        height: { ideal: 1080 }
+      },
+      audio: false
+    });
+
+    video.srcObject = stream;
+
+    // Wait for video to be ready
+    await new Promise((resolve, reject) => {
+      video.onloadedmetadata = resolve;
+      video.onerror = reject;
+      setTimeout(reject, 10000); // 10s timeout
+    });
+
+    await video.play();
+
+    isRunning = true;
+    idleScreen.style.display  = 'none';
+    errorScreen.style.display = 'none';
+    mainBtn.textContent = 'Pysäytä kamera';
+    mainBtn.classList.add('stop');
+    mainBtn.disabled = false;
+    statusDot.classList.add('active');
+
+    applyInvert(invertToggle.checked);
+    applyZoom(currentZoom);
+    startFilterLoop();
+
+  } catch (err) {
+    stream = null;
+    mainBtn.disabled = false;
+    console.error('Camera error:', err.name, err.message);
+
+    // Specific error messages in Finnish
+    if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+      showError('🔒', 'Kameralupa evätty',
+        'Olet estänyt kameran käytön. Salli lupa selaimen osoiterivin lukko-kuvakkeesta ja lataa sivu uudelleen.',
+        'Vinkki: Chromessa paina osoitepalkissa 🔒 → Sivuston asetukset → Kamera → Salli');
+    } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
+      showError('📷', 'Kameraa ei löydy',
+        'Laitteessa ei ole kameraa tai se ei ole käytettävissä.');
+    } else if (err.name === 'NotReadableError' || err.name === 'TrackStartError') {
+      showError('⚠️', 'Kamera varattuna',
+        'Jokin muu sovellus käyttää kameraa parhaillaan. Sulje muut sovellukset ja yritä uudelleen.');
+    } else if (err.name === 'OverconstrainedError') {
+      // Retry with looser constraints
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        video.srcObject = stream;
+        await video.play();
+        isRunning = true;
+        idleScreen.style.display  = 'none';
+        errorScreen.style.display = 'none';
+        mainBtn.textContent = 'Pysäytä kamera';
+        mainBtn.classList.add('stop');
+        statusDot.classList.add('active');
+        applyInvert(invertToggle.checked);
+        startFilterLoop();
+        return;
+      } catch (e2) {
+        showError('⚙️', 'Kamera-asetukset',
+          'Kamera ei tue pyydettyjä asetuksia.', e2.message);
+      }
+    } else {
+      showError('🚫', 'Kamera ei käynnisty',
+        'Tuntematon virhe kameran avaamisessa.', err.name + ': ' + err.message);
+    }
+  }
+}
+
+// ── Camera stop ──
+function stopCamera() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null;
+  cancelAnimationFrame(animFrame);
+  isRunning = false;
+  video.srcObject = null;
+  video.style.filter = '';
+  filterBadge.classList.remove('show');
+  idleScreen.style.display  = 'flex';
+  errorScreen.style.display = 'none';
+  mainBtn.textContent = 'Käynnistä kamera';
+  mainBtn.classList.remove('stop');
+  mainBtn.disabled = false;
+  statusDot.classList.remove('active');
+}
+
+// ── Toggle ──
+async function toggleCamera() {
+  isRunning ? stopCamera() : await startCamera();
+}
+
+// ── CSS filter inversion (faster than canvas pixel loop) ──
+function applyInvert(on) {
+  video.style.filter = on ? 'invert(1)' : '';
+  filterBadge.classList.toggle('show', on && isRunning);
+}
+
+// ── Keep filter badge in sync while running ──
+function startFilterLoop() {
+  function tick() {
+    if (!isRunning) return;
+    animFrame = requestAnimationFrame(tick);
+  }
+  tick();
+}
+
+// ── Zoom ──
+async function applyZoom(z) {
+  currentZoom = z;
+  if (!stream) return;
+  const track = stream.getVideoTracks()[0];
+  if (!track) return;
+  try {
+    const caps = track.getCapabilities && track.getCapabilities();
+    if (caps && caps.zoom) {
+      const cz = Math.min(Math.max(z, caps.zoom.min), caps.zoom.max);
+      await track.applyConstraints({ advanced: [{ zoom: cz }] });
+      video.style.transform = '';
+    } else {
+      video.style.transform = z > 1 ? `scale(${z})` : '';
+      video.style.transformOrigin = 'center center';
+    }
+  } catch {
+    video.style.transform = z > 1 ? `scale(${z})` : '';
+    video.style.transformOrigin = 'center center';
+  }
+}
+
+// ── Events ──
+mainBtn.addEventListener('click', toggleCamera);
+document.getElementById('startFromOverlay').addEventListener('click', startCamera);
+document.getElementById('retryBtn').addEventListener('click', () => {
+  errorScreen.style.display = 'none';
+  idleScreen.style.display  = 'flex';
+  startCamera();
+});
+
+invertToggle.addEventListener('change', () => applyInvert(invertToggle.checked));
+
+zoomSlider.addEventListener('input', () => {
+  const z = parseFloat(zoomSlider.value);
+  zoomVal.textContent = z.toFixed(1) + '×';
+  applyZoom(z);
+});
+
+// ── Service Worker ──
+if ('serviceWorker' in navigator && isSecureContext()) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
